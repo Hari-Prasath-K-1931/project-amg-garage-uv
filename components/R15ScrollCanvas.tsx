@@ -589,7 +589,7 @@ export default function R15ScrollCanvas({
     <div
       className={`relative w-full h-full bg-[#000000] flex items-center justify-center select-none overflow-hidden ${className}`}
     >
-      <canvas ref={canvasRef} className="w-full h-full block touch-none" />
+      <canvas ref={canvasRef} className="w-full h-full block touch-pan-y" />
 
       {/* Static CSS radial vignette */}
       <div
