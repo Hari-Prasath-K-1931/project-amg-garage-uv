@@ -24,31 +24,30 @@ export default function R15Experience({
   bike,
   onOpenBooking,
 }: R15ExperienceProps) {
-  // Smooth continuous cross-fades with ZERO empty gap between stages
-  // Stage 1: 0% -> 34%
-  const heroOpacity = useTransform(scrollYProgress, [0, 0.24, 0.34], [1, 1, 0]);
-  const heroY = useTransform(scrollYProgress, [0, 0.24, 0.34], [0, 0, -24]);
+  // Keep each stage readable through short, synchronized handoffs.
+  const heroOpacity = useTransform(scrollYProgress, [0, 0.26, 0.30], [1, 1, 0]);
+  const heroY = useTransform(scrollYProgress, [0, 0.26, 0.30], [0, 0, -24]);
   const heroPointer = useTransform(heroOpacity, (v) => (v > 0.25 ? "auto" : "none"));
 
-  // Stage 2: 28% -> 68%
+  // Stage 2: 26% -> 65%
   const designOpacity = useTransform(
     scrollYProgress,
-    [0.28, 0.36, 0.59, 0.68],
+    [0.26, 0.30, 0.62, 0.65],
     [0, 1, 1, 0]
   );
   const designY = useTransform(
     scrollYProgress,
-    [0.28, 0.36, 0.59, 0.68],
+    [0.26, 0.30, 0.62, 0.65],
     [24, 0, 0, -24]
   );
 
   // Stage 3: 62% -> 100%
   const engineOpacity = useTransform(
     scrollYProgress,
-    [0.62, 0.71, 1.0],
+    [0.62, 0.65, 1.0],
     [0, 1, 1]
   );
-  const engineY = useTransform(scrollYProgress, [0.62, 0.71, 1.0], [24, 0, 0]);
+  const engineY = useTransform(scrollYProgress, [0.62, 0.65, 1.0], [24, 0, 0]);
   const enginePointer = useTransform(engineOpacity, (v) => (v > 0.25 ? "auto" : "none"));
 
   const rotationDegrees = useTransform(scrollYProgress, [0, 1], [0, 360]);
@@ -153,7 +152,7 @@ export default function R15Experience({
          ===================================================================== */}
       <motion.div
         style={{ opacity: designOpacity, y: designY }}
-        className="absolute left-5 sm:left-10 lg:left-14 right-5 sm:right-auto top-1/2 -translate-y-1/2 pt-8 max-w-lg"
+        className="absolute inset-x-5 mx-auto top-1/2 -translate-y-1/2 pt-8 max-w-lg lg:left-14 lg:right-auto lg:mx-0 lg:max-w-[calc((100vw-8rem)/2)]"
       >
         <div className="flex flex-col gap-3.5 bg-[#0A1010]/88 border border-[#14A89C]/40 p-5 sm:p-7 rounded-2xl shadow-2xl backdrop-blur-sm">
           <div className="flex items-center gap-2 text-[11px] font-mono tracking-widest text-[#22C9BC]">
@@ -193,7 +192,7 @@ export default function R15Experience({
          ===================================================================== */}
       <motion.div
         style={{ opacity: engineOpacity, y: engineY }}
-        className="absolute right-5 sm:right-10 lg:right-14 left-5 sm:left-auto top-1/2 -translate-y-1/2 pt-8 max-w-lg"
+        className="absolute inset-x-5 mx-auto top-1/2 -translate-y-1/2 pt-8 max-w-lg lg:right-14 lg:left-auto lg:mx-0 lg:max-w-[calc((100vw-8rem)/2)]"
       >
         <div className="flex flex-col items-end text-right gap-3.5 bg-[#0A1010]/88 border border-[#14A89C]/40 p-5 sm:p-7 rounded-2xl shadow-2xl backdrop-blur-sm">
           <div className="flex items-center gap-2 text-[11px] font-mono tracking-widest text-[#22C9BC]">

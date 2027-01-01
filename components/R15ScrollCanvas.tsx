@@ -18,6 +18,7 @@ interface R15ScrollCanvasProps {
  * - Keeps compressed WebP Blobs in memory (~12-20 MB per bike, NOT ~1.9 GB RGBA).
  * - Permanently decodes every 10th keyframe (~23 keyframes) for instant jump scrubbing.
  * - Maintains a sliding LRU window of ~44 decoded frames centered on current scroll position.
+ * - Bounds decode concurrency and prioritizes frames closest to the current scroll position.
  * - Uses standard Canvas 2D context (NO desynchronized: true, which causes blank flicker on Windows Chrome).
  * - Smooth exponential lerp inside rAF for silky 60fps wheel & trackpad motion.
  */
@@ -26,6 +27,13 @@ const blobCache = new Map<string, (Blob | null)[]>();
 
 const MAX_DYNAMIC_DECODED = 44;
 const KEYFRAME_STRIDE = 10;
+const MAX_CONCURRENT_DECODES = 4;
+const MAX_PREFETCH_DISTANCE = 4;
+
+interface DecodeRequest {
+  sessionId: number;
+  isKeyframe: boolean;
+}
 
 export default function R15ScrollCanvas({
   scrollYProgress,
@@ -44,7 +52,10 @@ export default function R15ScrollCanvas({
   const blobsRef = useRef<(Blob | null)[]>([]);
   const keyframeBitmapsRef = useRef<Map<number, ImageBitmap | HTMLImageElement>>(new Map());
   const lruBitmapsRef = useRef<Map<number, ImageBitmap | HTMLImageElement>>(new Map());
-  const decodingSetRef = useRef<Set<number>>(new Set());
+  const decodingSetRef = useRef<Map<number, number>>(new Map());
+  const decodeQueueRef = useRef<Map<number, DecodeRequest>>(new Map());
+  const activeDecodeCountRef = useRef<number>(0);
+  const pumpDecodeQueueRef = useRef<(() => void) | null>(null);
 
   const targetFrameRef = useRef<number>(0);
   const displayFrameRef = useRef<number>(0);
@@ -196,23 +207,10 @@ export default function R15ScrollCanvas({
     [getDecoded, totalFrames]
   );
 
-  // Decode a single frame from its cached Blob (low RAM via resize cap matching HD)
-  const decodeBlob = useCallback(
+  const decodeFrame = useCallback(
     async (idx: number, sessionId: number, isKeyframe: boolean) => {
-      if (
-        idx < 0 ||
-        idx >= totalFrames ||
-        decodingSetRef.current.has(idx) ||
-        keyframeBitmapsRef.current.has(idx) ||
-        lruBitmapsRef.current.has(idx)
-      ) {
-        return;
-      }
-
       const blob = blobsRef.current[idx];
       if (!blob) return;
-
-      decodingSetRef.current.add(idx);
       try {
         let frame: ImageBitmap | HTMLImageElement;
         if (typeof createImageBitmap === "function") {
@@ -276,19 +274,103 @@ export default function R15ScrollCanvas({
         }
       } catch {
         // ignore decode error
-      } finally {
-        decodingSetRef.current.delete(idx);
       }
     },
-    [drawFrame, totalFrames]
+    [drawFrame]
   );
 
-  // Prefetch a small neighborhood around target frame for butter-smooth scrubbing
+  const pumpDecodeQueue = useCallback(() => {
+    const queue = decodeQueueRef.current;
+    const center = Math.round(targetFrameRef.current);
+
+    queue.forEach((request, idx) => {
+      if (request.sessionId !== sessionIdRef.current) {
+        queue.delete(idx);
+        if (decodingSetRef.current.get(idx) === request.sessionId) {
+          decodingSetRef.current.delete(idx);
+        }
+      } else if (
+        !request.isKeyframe &&
+        Math.abs(idx - center) > MAX_PREFETCH_DISTANCE
+      ) {
+        queue.delete(idx);
+        if (decodingSetRef.current.get(idx) === request.sessionId) {
+          decodingSetRef.current.delete(idx);
+        }
+      }
+    });
+
+    while (
+      mountedRef.current &&
+      activeDecodeCountRef.current < MAX_CONCURRENT_DECODES &&
+      queue.size > 0
+    ) {
+      let nextIdx = -1;
+      let nextRequest: DecodeRequest | undefined;
+      let nextDistance = Number.POSITIVE_INFINITY;
+
+      queue.forEach((request, idx) => {
+        const distance = Math.abs(idx - center);
+        if (
+          distance < nextDistance ||
+          (distance === nextDistance && request.isKeyframe && !nextRequest?.isKeyframe)
+        ) {
+          nextIdx = idx;
+          nextRequest = request;
+          nextDistance = distance;
+        }
+      });
+
+      if (!nextRequest) break;
+
+      queue.delete(nextIdx);
+      activeDecodeCountRef.current++;
+      const idxToDecode = nextIdx;
+      const requestToDecode = nextRequest;
+      void decodeFrame(
+        idxToDecode,
+        requestToDecode.sessionId,
+        requestToDecode.isKeyframe
+      ).finally(() => {
+        activeDecodeCountRef.current--;
+        if (decodingSetRef.current.get(idxToDecode) === requestToDecode.sessionId) {
+          decodingSetRef.current.delete(idxToDecode);
+        }
+        pumpDecodeQueueRef.current?.();
+      });
+    }
+  }, [decodeFrame]);
+  pumpDecodeQueueRef.current = pumpDecodeQueue;
+
+  const decodeBlob = useCallback(
+    (idx: number, sessionId: number, isKeyframe: boolean) => {
+      if (
+        idx < 0 ||
+        idx >= totalFrames ||
+        !mountedRef.current ||
+        sessionId !== sessionIdRef.current ||
+        decodingSetRef.current.has(idx) ||
+        keyframeBitmapsRef.current.has(idx) ||
+        lruBitmapsRef.current.has(idx)
+      ) {
+        return;
+      }
+
+      if (!blobsRef.current[idx]) return;
+
+      decodingSetRef.current.set(idx, sessionId);
+      decodeQueueRef.current.set(idx, { sessionId, isKeyframe });
+      pumpDecodeQueueRef.current?.();
+    },
+    [totalFrames]
+  );
+
+  // Prefetch only nearby frames; queued work is reprioritized as the scroll target moves.
   const prefetchAround = useCallback(
     (center: number, sessionId: number) => {
       const clampedCenter = Math.max(0, Math.min(totalFrames - 1, Math.round(center)));
       decodeBlob(clampedCenter, sessionId, clampedCenter % KEYFRAME_STRIDE === 0);
-      for (let d = 1; d <= 10; d++) {
+      for (let d = 1; d <= MAX_PREFETCH_DISTANCE; d++) {
         const next = clampedCenter + d;
         const prev = clampedCenter - d;
         if (next < totalFrames) decodeBlob(next, sessionId, next % KEYFRAME_STRIDE === 0);
@@ -343,6 +425,7 @@ export default function R15ScrollCanvas({
     keyframeBitmapsRef.current.clear();
     lruBitmapsRef.current.forEach((f) => closeFrame(f));
     lruBitmapsRef.current.clear();
+    decodeQueueRef.current.clear();
     decodingSetRef.current.clear();
 
     const initialProgress = Math.max(0, Math.min(1, scrollYProgress.get()));
@@ -437,6 +520,8 @@ export default function R15ScrollCanvas({
 
     return () => {
       mountedRef.current = false;
+      decodeQueueRef.current.clear();
+      decodingSetRef.current.clear();
       keyframeBitmapsRef.current.forEach((f) => closeFrame(f));
       keyframeBitmapsRef.current.clear();
       lruBitmapsRef.current.forEach((f) => closeFrame(f));
