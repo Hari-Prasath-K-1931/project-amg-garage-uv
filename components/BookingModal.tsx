@@ -177,7 +177,7 @@ export default function BookingModal({
                 <span className="text-[#14A89C]">SERVICE APPOINTMENT</span>
               </h3>
               <p className="text-xs sm:text-sm text-[#8AA6A4] font-mono mt-1">
-                Fill the quick form below — or tap Voice AI to book by speaking in English, தமிழ், or हिन्दी.
+                Fill the quick form below — or tap Voice AI to book by speaking in English or தமிழ்.
               </p>
             </div>
 

@@ -17,7 +17,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 
-export type VoiceLang = "en-IN" | "ta-IN" | "hi-IN";
+export type VoiceLang = "en-IN" | "ta-IN";
 
 export interface BookingFields {
   name: string;
@@ -83,6 +83,50 @@ interface LangPack {
   whatsappBtn: string;
   noSpeechHint: string;
   capturedLabel: string;
+}
+
+const TAMIL_VOICE_UNAVAILABLE =
+  "இந்தச் சாதனத்தில் தமிழ் குரல் இல்லை. சாதனத்தின் text-to-speech அமைப்புகளில் Tamil voice-ஐ நிறுவி மீண்டும் முயற்சிக்கவும்.";
+
+function findSpeechVoice(
+  voices: SpeechSynthesisVoice[],
+  targetLang: VoiceLang
+): SpeechSynthesisVoice | undefined {
+  const normalizedLang = targetLang.toLowerCase();
+  const languagePrefix = normalizedLang.split("-")[0];
+  return (
+    voices.find((voice) => voice.lang.toLowerCase() === normalizedLang) ??
+    voices.find(
+      (voice) => voice.lang.toLowerCase().split(/[-_]/)[0] === languagePrefix
+    )
+  );
+}
+
+function waitForSpeechVoice(
+  synthesis: SpeechSynthesis,
+  targetLang: VoiceLang
+): Promise<SpeechSynthesisVoice[]> {
+  const voices = synthesis.getVoices();
+  if (findSpeechVoice(voices, targetLang)) return Promise.resolve(voices);
+
+  return new Promise((resolve) => {
+    let timeoutId: number;
+    let resolved = false;
+    const finish = () => {
+      if (resolved) return;
+      resolved = true;
+      window.clearTimeout(timeoutId);
+      synthesis.removeEventListener("voiceschanged", handleVoicesChanged);
+      resolve(synthesis.getVoices());
+    };
+    const handleVoicesChanged = () => {
+      if (findSpeechVoice(synthesis.getVoices(), targetLang)) finish();
+    };
+
+    timeoutId = window.setTimeout(finish, 1000);
+    synthesis.addEventListener("voiceschanged", handleVoicesChanged);
+    handleVoicesChanged();
+  });
 }
 
 const LANG_PACKS: Record<VoiceLang, LangPack> = {
@@ -168,47 +212,6 @@ const LANG_PACKS: Record<VoiceLang, LangPack> = {
     noSpeechHint: "இந்த பிரவுசரில் மைக் ஆதரவு இல்லை — கீழே உள்ள பட்டன்கள் அல்லது தட்டச்சு மூலம் பதிவு செய்யலாம்.",
     capturedLabel: "சேர்க்கப்பட்டது",
   },
-  "hi-IN": {
-    label: "Hindi",
-    native: "हिन्दी",
-    welcome: "नमस्ते! मैं AMG वॉइस असिस्टेंट हूँ। मैं आपकी बाइक सर्विस अपॉइंटमेंट तुरंत बुक करने में मदद करूँगा।",
-    prompts: {
-      name: "सबसे पहले, कृपया अपना पूरा नाम बताइए?",
-      phone: "धन्यवाद! कृपया अपना 10 अंकों का फोन या व्हाट्सएप नंबर बताइए।",
-      bike: "आपको कौन सी बाइक या स्कूटर सर्विस करानी है? जैसे R15, Duke, XPulse, NTorq, Splendor या कोई अन्य मॉडल।",
-      service: "आपको कौन सी सर्विस चाहिए? फुल 9-पॉइंट सर्विस, ऑयल चेंज, ब्रेक चेक, चेन क्लीन, या अपनी कोई कस्टम सर्विस बताइए।",
-      date: "कौन सी तारीख ठीक रहेगी? आप आज, कल, या परसों कह सकते हैं।",
-      slot: "कौन सा समय सही रहेगा? जल्दी सुबह, सुबह, दोपहर या शाम?",
-      notes: "क्या बाइक में कोई खास समस्या है जैसे ब्रेक की आवाज़ या ओवरहीटिंग? वरना 'नहीं' बोलें।",
-      done: "आपकी अपॉइंटमेंट डिटेल्स तैयार हैं! नीचे देखकर कन्फर्म करें या सीधे व्हाट्सएप पर भेजें।",
-    },
-    placeholders: {
-      name: "नाम बोलें या लिखें...",
-      phone: "फोन नंबर बोलें या लिखें...",
-      bike: "जैसे R15, Duke या अन्य बाइक...",
-      service: "फुल सर्विस या कस्टम काम...",
-      date: "आज / कल / परसों...",
-      slot: "सुबह / दोपहर / शाम...",
-      notes: "कोई शिकायत या 'नहीं'...",
-    },
-    quickOptions: {
-      bike: ["Yamaha R15 V4", "KTM Duke", "Hero XPulse", "TVS NTorq", "Hero Splendor"],
-      service: ["फुल 9-पॉइंट सर्विस", "ऑयल चेंज", "ब्रेक चेक", "चेन क्लीन"],
-      date: ["आज", "कल", "परसों"],
-      slot: ["जल्दी सुबह", "सुबह", "दोपहर", "शाम"],
-      notes: ["नहीं"],
-    },
-    listeningLabel: "सुन रहा हूँ... कृपया बोलिए",
-    speakingLabel: "AMG AI बोल रहा है...",
-    tapToSpeak: "बोलने के लिए माइक दबाएं",
-    skipLabel: "छोड़ें",
-    replayLabel: "दोबारा सुनें",
-    restartLabel: "फिर से",
-    confirmBtn: "कन्फर्म कर पास पाएं",
-    whatsappBtn: "व्हाट्सएप पर भेजें",
-    noSpeechHint: "इस ब्राउज़र में माइक उपलब्ध नहीं है — आप नीचे टाइप करके या बटन दबाकर बुक कर सकते हैं।",
-    capturedLabel: "सेव हुआ",
-  },
 };
 
 interface ChatMsg {
@@ -225,19 +228,19 @@ function addDaysISO(days: number): string {
 
 function parseBikeAnswer(raw: string): { selectedBike: string; customBike: string } {
   const t = raw.toLowerCase();
-  if (/(r\s*15|r15|yamaha|ஆர்\s*15|யமஹா|यामाहा|आर\s*15)/i.test(t)) {
+  if (/(r\s*15|r15|yamaha|ஆர்\s*15|யமஹா)/i.test(t)) {
     return { selectedBike: "Yamaha R15 V4", customBike: "" };
   }
-  if (/(duke|ktm|டியூக்|கேடிஎம்|ड्यूक|केटीएम)/i.test(t)) {
+  if (/(duke|ktm|டியூக்|கேடிஎம்)/i.test(t)) {
     return { selectedBike: "KTM Duke 200 / 390", customBike: "" };
   }
-  if (/(xpulse|x-pulse|pulse|எக்ஸ்பல்ஸ்|एक्सपल्स)/i.test(t)) {
+  if (/(xpulse|x-pulse|pulse|எக்ஸ்பல்ஸ்)/i.test(t)) {
     return { selectedBike: "Hero XPulse 200 4V", customBike: "" };
   }
-  if (/(ntorq|n\s*torq|tvs|என்டார்க்|டிவிஎஸ்|एनटॉर्क|टीवीएस)/i.test(t)) {
+  if (/(ntorq|n\s*torq|tvs|என்டார்க்|டிவிஎஸ்)/i.test(t)) {
     return { selectedBike: "TVS NTorq 125", customBike: "" };
   }
-  if (/(splendor|splender|ஸ்ப்ளெண்டர்|ஸ்பிளெண்டர்|स्प्लेंडर)/i.test(t)) {
+  if (/(splendor|splender|ஸ்ப்ளெண்டர்|ஸ்பிளெண்டர்)/i.test(t)) {
     return { selectedBike: "Hero Splendor Plus", customBike: "" };
   }
   const exact = BIKES.find((b) => b.name.toLowerCase() === t.trim());
@@ -250,43 +253,43 @@ function parseServiceAnswer(raw: string): {
   customService: string;
 } {
   const t = raw.toLowerCase();
-  if (/(full|complete|9[\s-]*point|all|முழு|பாயிண்ட்|फुल|पूरी|9)/i.test(t)) {
+  if (/(full|complete|9[\s-]*point|all|முழு|பாயிண்ட்|9)/i.test(t)) {
     return {
       selectedService: "Complete 9-Point Full Bike Service",
       customService: "",
     };
   }
-  if (/(dyno|ecu|tune|tuning|டைனோ|डायनो)/i.test(t)) {
+  if (/(dyno|ecu|tune|tuning|டைனோ)/i.test(t)) {
     return {
       selectedService: "AMG Dyno Power Tune & ECU Diagnostics",
       customService: "",
     };
   }
-  if (/(oil|ஆயில்|எண்ணெய்|ऑयल|तेल)/i.test(t)) {
+  if (/(oil|ஆயில்|எண்ணெய்)/i.test(t)) {
     return { selectedService: FULL_SERVICES[0].title, customService: "" };
   }
-  if (/(air\s*filter|filter|பில்டர்|ஃபில்டர்|फिल्टर)/i.test(t)) {
+  if (/(air\s*filter|filter|பில்டர்|ஃபில்டர்)/i.test(t)) {
     return { selectedService: FULL_SERVICES[1].title, customService: "" };
   }
-  if (/(coolant|radiator|கூலண்ட்|ரேடியேட்டர்|कूलेंट|रेडिएटर)/i.test(t)) {
+  if (/(coolant|radiator|கூலண்ட்|ரேடியேட்டர்)/i.test(t)) {
     return { selectedService: FULL_SERVICES[2].title, customService: "" };
   }
-  if (/(wheel|axle|வீல்|ஆக்சில்|व्हील)/i.test(t)) {
+  if (/(wheel|axle|வீல்|ஆக்சில்)/i.test(t)) {
     return { selectedService: FULL_SERVICES[3].title, customService: "" };
   }
-  if (/(caliper|காலிபர்|कैलीपर)/i.test(t)) {
+  if (/(caliper|காலிபர்)/i.test(t)) {
     return { selectedService: FULL_SERVICES[5].title, customService: "" };
   }
-  if (/(brake|பிரேக்|ब्रेक)/i.test(t)) {
+  if (/(brake|பிரேக்)/i.test(t)) {
     return { selectedService: FULL_SERVICES[4].title, customService: "" };
   }
-  if (/(chain|sprocket|செயின்|चेन)/i.test(t)) {
+  if (/(chain|sprocket|செயின்)/i.test(t)) {
     return { selectedService: FULL_SERVICES[6].title, customService: "" };
   }
-  if (/(battery|பேட்டரி|बैटरी)/i.test(t)) {
+  if (/(battery|பேட்டரி)/i.test(t)) {
     return { selectedService: FULL_SERVICES[7].title, customService: "" };
   }
-  if (/(clutch|spark|lever|கிளட்ச்|ஸ்பார்க்|क्लच|स्पार्क)/i.test(t)) {
+  if (/(clutch|spark|lever|கிளட்ச்|ஸ்பார்க்)/i.test(t)) {
     return { selectedService: FULL_SERVICES[8].title, customService: "" };
   }
   return { selectedService: "OTHER", customService: raw.trim() };
@@ -294,9 +297,9 @@ function parseServiceAnswer(raw: string): {
 
 function parseDateAnswer(raw: string): string {
   const t = raw.toLowerCase();
-  if (/(day\s*after|நாளை\s*மறுநாள்|परसों)/i.test(t)) return addDaysISO(2);
-  if (/(tomorrow|நாளை|कल)/i.test(t)) return addDaysISO(1);
-  if (/(today|இன்று|आज)/i.test(t)) return addDaysISO(0);
+  if (/(day\s*after|நாளை\s*மறுநாள்)/i.test(t)) return addDaysISO(2);
+  if (/(tomorrow|நாளை)/i.test(t)) return addDaysISO(1);
+  if (/(today|இன்று)/i.test(t)) return addDaysISO(0);
   const iso = t.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
   if (iso) {
     return `${iso[1]}-${iso[2].padStart(2, "0")}-${iso[3].padStart(2, "0")}`;
@@ -311,10 +314,10 @@ function parseDateAnswer(raw: string): string {
 
 function parseSlotAnswer(raw: string): string {
   const t = raw.toLowerCase();
-  if (/(early|8:30|8\.30|அதிகாலை|जल्दी|सुबह\s*जल्दी)/i.test(t)) return TIME_SLOTS[0];
-  if (/(afternoon|noon|2|மதியம்|दोपहर)/i.test(t)) return TIME_SLOTS[2];
-  if (/(evening|4:30|5|6|மாலை|शाम)/i.test(t)) return TIME_SLOTS[3];
-  if (/(morning|10|11|காலை|सुबह)/i.test(t)) return TIME_SLOTS[1];
+  if (/(early|8:30|8\.30|அதிகாலை)/i.test(t)) return TIME_SLOTS[0];
+  if (/(afternoon|noon|2|மதியம்)/i.test(t)) return TIME_SLOTS[2];
+  if (/(evening|4:30|5|6|மாலை)/i.test(t)) return TIME_SLOTS[3];
+  if (/(morning|10|11|காலை)/i.test(t)) return TIME_SLOTS[1];
   return TIME_SLOTS[1];
 }
 
@@ -330,12 +333,14 @@ export default function VoiceBookingAssistant({
   const [isListening, setIsListening] = useState<boolean>(false);
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [speechSupported, setSpeechSupported] = useState<boolean>(true);
+  const [speechError, setSpeechError] = useState<string | null>(null);
   const [interimText, setInterimText] = useState<string>("");
   const [manualInput, setManualInput] = useState<string>("");
   const [messages, setMessages] = useState<ChatMsg[]>([]);
 
   const msgIdRef = useRef(1);
   const recognitionRef = useRef<any>(null);
+  const speechRequestRef = useRef(0);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const mountedRef = useRef(true);
   const stepIdxRef = useRef(0);
@@ -361,6 +366,7 @@ export default function VoiceBookingAssistant({
     }
     return () => {
       mountedRef.current = false;
+      speechRequestRef.current += 1;
       try {
         window.speechSynthesis?.cancel();
         recognitionRef.current?.abort?.();
@@ -376,6 +382,7 @@ export default function VoiceBookingAssistant({
   }, [messages, interimText]);
 
   const stopSpeech = useCallback(() => {
+    speechRequestRef.current += 1;
     try {
       window.speechSynthesis?.cancel();
     } catch {
@@ -404,44 +411,76 @@ export default function VoiceBookingAssistant({
   }, []);
 
   const speakText = useCallback(
-    (text: string, targetLang: VoiceLang, onEnd?: () => void) => {
-      if (typeof window === "undefined" || !("speechSynthesis" in window) || isMutedRef.current) {
+    async (text: string, targetLang: VoiceLang, onEnd?: () => void) => {
+      if (typeof window === "undefined" || isMutedRef.current) {
         onEnd?.();
         return;
       }
+      if (!("speechSynthesis" in window)) {
+        if (mountedRef.current) {
+          setSpeechError("Speech audio is not available in this browser.");
+        }
+        onEnd?.();
+        return;
+      }
+
+      const requestId = ++speechRequestRef.current;
+      const synthesis = window.speechSynthesis;
+      synthesis.cancel();
+      setSpeechError(null);
+
       try {
-        window.speechSynthesis.cancel();
+        const voices =
+          targetLang === "ta-IN"
+            ? await waitForSpeechVoice(synthesis, targetLang)
+            : synthesis.getVoices();
+        if (
+          !mountedRef.current ||
+          requestId !== speechRequestRef.current ||
+          isMutedRef.current
+        ) {
+          return;
+        }
+
+        const voice = findSpeechVoice(voices, targetLang);
+        if (targetLang === "ta-IN" && !voice) {
+          setIsSpeaking(false);
+          setSpeechError(TAMIL_VOICE_UNAVAILABLE);
+          onEnd?.();
+          return;
+        }
+
         const utter = new SpeechSynthesisUtterance(text);
         utter.lang = targetLang;
         utter.rate = 0.98;
         utter.pitch = 1.0;
-
-        // Pick best matching regional voice if installed
-        const voices = window.speechSynthesis.getVoices();
-        const exactVoice = voices.find(
-          (v) => v.lang.toLowerCase() === targetLang.toLowerCase()
-        );
-        const prefixVoice = voices.find((v) =>
-          v.lang.toLowerCase().startsWith(targetLang.split("-")[0])
-        );
-        if (exactVoice) utter.voice = exactVoice;
-        else if (prefixVoice) utter.voice = prefixVoice;
+        if (voice) utter.voice = voice;
 
         utter.onstart = () => {
-          if (mountedRef.current) setIsSpeaking(true);
+          if (mountedRef.current && requestId === speechRequestRef.current) {
+            setIsSpeaking(true);
+          }
         };
         utter.onend = () => {
-          if (mountedRef.current) setIsSpeaking(false);
+          if (mountedRef.current && requestId === speechRequestRef.current) {
+            setIsSpeaking(false);
+          }
           onEnd?.();
         };
         utter.onerror = () => {
-          if (mountedRef.current) setIsSpeaking(false);
+          if (mountedRef.current && requestId === speechRequestRef.current) {
+            setIsSpeaking(false);
+            setSpeechError("Audio playback failed. Check your device's speech settings and tap Replay.");
+          }
           onEnd?.();
         };
 
-        window.speechSynthesis.speak(utter);
+        synthesis.speak(utter);
       } catch {
-        setIsSpeaking(false);
+        if (mountedRef.current && requestId === speechRequestRef.current) {
+          setIsSpeaking(false);
+          setSpeechError("Audio playback failed. Check your device's speech settings and tap Replay.");
+        }
         onEnd?.();
       }
     },
@@ -479,7 +518,7 @@ export default function VoiceBookingAssistant({
       } else if (step === "slot") {
         onUpdateFields({ preferredTime: parseSlotAnswer(answer) });
       } else if (step === "notes") {
-        const isNone = /^(none|no|nothing|skip|nil|இல்லை|வேண்டாம்|नहीं|कोई नहीं)$/i.test(
+        const isNone = /^(none|no|nothing|skip|nil|இல்லை|வேண்டாம்)$/i.test(
           answer
         );
         onUpdateFields({ notes: isNone ? "" : answer });
@@ -636,7 +675,7 @@ export default function VoiceBookingAssistant({
       <div className="flex flex-wrap items-center justify-between gap-2 bg-[#060909] border border-[#14A89C]/25 rounded-xl p-2.5">
         <div className="flex items-center gap-1.5">
           <Globe size={14} className="text-[#22C9BC] ml-1 mr-1" />
-          {(["en-IN", "ta-IN", "hi-IN"] as VoiceLang[]).map((code) => (
+          {(["en-IN", "ta-IN"] as VoiceLang[]).map((code) => (
             <button
               key={code}
               type="button"
@@ -814,14 +853,20 @@ export default function VoiceBookingAssistant({
               )}
             </div>
 
-            <div className="text-xs font-mono text-[#22C9BC]">
-              {!speechSupported
+            <div
+              aria-live="polite"
+              role={speechError ? "alert" : "status"}
+              className={`text-xs font-mono ${
+                speechError ? "text-amber-300" : "text-[#22C9BC]"
+              }`}
+            >
+              {speechError ?? (!speechSupported
                 ? pack.noSpeechHint
                 : isListening
                 ? pack.listeningLabel
                 : isSpeaking
                 ? pack.speakingLabel
-                : pack.tapToSpeak}
+                : pack.tapToSpeak)}
             </div>
           </div>
 

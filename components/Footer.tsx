@@ -123,7 +123,7 @@ export default function Footer({ onOpenBooking }: FooterProps) {
                 Ready for Service?
               </h5>
               <p className="text-xs text-[#8AA6A4] font-sans leading-relaxed mb-4">
-                Book online via quick form or use our Voice AI assistant in English, தமிழ், or हिन्दी.
+                Book online via quick form or use our Voice AI assistant in English or தமிழ்.
               </p>
             </div>
 
