@@ -17,7 +17,7 @@ interface R15ScrollCanvasProps {
  * Memory-safe LRU + Blob-backed HD frame engine.
  * - Keeps compressed WebP Blobs in memory (~12-20 MB per bike, NOT ~1.9 GB RGBA).
  * - Permanently decodes every 10th keyframe (~23 keyframes) for instant jump scrubbing.
- * - Maintains a sliding LRU window of ~44 decoded frames centered on current scroll position.
+ * - Maintains a sliding LRU window of ~16 decoded frames centered on current scroll position.
  * - Bounds decode concurrency and prioritizes frames closest to the current scroll position.
  * - Uses standard Canvas 2D context (NO desynchronized: true, which causes blank flicker on Windows Chrome).
  * - Smooth exponential lerp inside rAF for silky 60fps wheel & trackpad motion.
@@ -25,7 +25,7 @@ interface R15ScrollCanvasProps {
 
 const blobCache = new Map<string, (Blob | null)[]>();
 
-const MAX_DYNAMIC_DECODED = 44;
+const MAX_DYNAMIC_DECODED = 16;
 const KEYFRAME_STRIDE = 10;
 const MAX_CONCURRENT_DECODES = 4;
 const MAX_PREFETCH_DISTANCE = 4;
@@ -215,9 +215,12 @@ export default function R15ScrollCanvas({
         let frame: ImageBitmap | HTMLImageElement;
         if (typeof createImageBitmap === "function") {
           try {
-            // Decode crisp HD 1280px wide (uses 2.3x less GPU RAM than 1080p RGBA)
+            const resizeWidth = Math.min(
+              1920,
+              Math.max(1, Math.round(window.innerWidth * layoutRef.current.dpr))
+            );
             frame = await createImageBitmap(blob, {
-              resizeWidth: 1280,
+              resizeWidth,
               resizeQuality: "high",
             });
           } catch {
