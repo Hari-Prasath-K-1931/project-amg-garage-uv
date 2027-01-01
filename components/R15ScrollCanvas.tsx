@@ -59,6 +59,7 @@ export default function R15ScrollCanvas({
 
   const targetFrameRef = useRef<number>(0);
   const displayFrameRef = useRef<number>(0);
+  const scrollDirectionRef = useRef<number>(0);
   const lastDrawnIndexRef = useRef<number>(-1);
   const rafRef = useRef<number | null>(null);
   const mountedRef = useRef<boolean>(true);
@@ -310,17 +311,22 @@ export default function R15ScrollCanvas({
     ) {
       let nextIdx = -1;
       let nextRequest: DecodeRequest | undefined;
-      let nextDistance = Number.POSITIVE_INFINITY;
+      let nextPriority = Number.POSITIVE_INFINITY;
 
       queue.forEach((request, idx) => {
-        const distance = Math.abs(idx - center);
+        const offset = idx - center;
+        const distance = Math.abs(offset);
+        const isBehind =
+          scrollDirectionRef.current !== 0 &&
+          offset * scrollDirectionRef.current < 0;
+        const priority = distance + (isBehind ? MAX_PREFETCH_DISTANCE + 1 : 0);
         if (
-          distance < nextDistance ||
-          (distance === nextDistance && request.isKeyframe && !nextRequest?.isKeyframe)
+          priority < nextPriority ||
+          (priority === nextPriority && request.isKeyframe && !nextRequest?.isKeyframe)
         ) {
           nextIdx = idx;
           nextRequest = request;
-          nextDistance = distance;
+          nextPriority = priority;
         }
       });
 
@@ -435,6 +441,7 @@ export default function R15ScrollCanvas({
     const initialIdx = Math.round(initialProgress * (totalFrames - 1));
     targetFrameRef.current = initialIdx;
     displayFrameRef.current = initialIdx;
+    scrollDirectionRef.current = 0;
     lastDrawnIndexRef.current = -1;
 
     const cacheKey = `${imageFolderPath}-${totalFrames}-${framePrefix}-${frameExtension}`;
@@ -457,7 +464,7 @@ export default function R15ScrollCanvas({
     const blobs: (Blob | null)[] = new Array(totalFrames).fill(null);
     blobsRef.current = blobs;
 
-    // Priority order: initial frame, keyframes across whole spin, then fill-in
+    // Prioritize the current view before keyframes across the whole spin and remaining frames.
     const order: number[] = [];
     const seen = new Set<number>();
     const push = (i: number) => {
@@ -467,6 +474,10 @@ export default function R15ScrollCanvas({
       }
     };
     push(initialIdx);
+    for (let d = 1; d <= MAX_PREFETCH_DISTANCE; d++) {
+      push(initialIdx + d);
+      push(initialIdx - d);
+    }
     push(0);
     push(totalFrames - 1);
     for (let i = 0; i < totalFrames; i += KEYFRAME_STRIDE) push(i);
@@ -548,6 +559,10 @@ export default function R15ScrollCanvas({
     const unsubscribe = scrollYProgress.on("change", (latestProgress: number) => {
       const clamped = Math.max(0, Math.min(1, latestProgress));
       const frameTarget = clamped * (totalFrames - 1);
+      const frameDelta = frameTarget - targetFrameRef.current;
+      if (frameDelta !== 0) {
+        scrollDirectionRef.current = Math.sign(frameDelta);
+      }
       targetFrameRef.current = frameTarget;
       prefetchAround(frameTarget, sessionIdRef.current);
       kickLoop();
